@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>AI Chat - 多供应商聊天</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div class="container">
+    <!-- 顶部栏 -->
+    <header class="header">
+      <h1>💬 AI Chat</h1>
+      <div class="header-controls">
+        <label class="vendor-label">
+          <span>供应商：</span>
+          <select id="vendorSelect">
+            <option value="">— 加载中 —</option>
+          </select>
+        </label>
+        <label class="mode-label">
+          <span>模式：</span>
+          <select id="modeSelect">
+            <option value="ws">WebSocket</option>
+            <option value="sse">SSE (REST)</option>
+          </select>
+        </label>
+        <button id="clearBtn" class="btn btn-secondary">清空对话</button>
+        <a href="about.html" class="btn btn-secondary">项目介绍</a>
+        <a href="ws-api.html" class="btn btn-secondary">WS 接口</a>
+      </div>
+    </header>
+
+    <!-- 状态指示 -->
+    <div class="status-bar" id="statusBar">
+      <span class="status-dot disconnected" id="statusDot"></span>
+      <span id="statusText">未连接</span>
+    </div>
+
+    <!-- 聊天区域 -->
+    <div class="chat-area" id="chatArea">
+      <div class="welcome-message" id="welcomeMsg">
+        <h2>👋 欢迎使用 AI Chat</h2>
+        <p>选择供应商和模式，开始对话吧！</p>
+        <p class="hint">点 🎤 开始说话（音频流上传）。说完停顿约 1 秒会自动结束，也可再点麦克风结束。</p>
+      </div>
+    </div>
+
+    <!-- 输入区域 -->
+    <div class="input-area">
+      <textarea
+        id="messageInput"
+        class="message-input"
+        placeholder="输入消息... (Enter 发送, Shift+Enter 换行)"
+        rows="2"
+      ></textarea>
+      <button id="micBtn" class="btn btn-secondary" type="button" title="点击开始说话，停顿约1秒自动结束">🎤</button>
+      <button id="sendBtn" class="btn btn-primary" disabled>发送</button>
+    </div>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>

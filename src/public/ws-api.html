@@ -1,0 +1,261 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>WebSocket 接口文档 — ai-server</title>
+  <link rel="stylesheet" href="docs.css">
+</head>
+<body>
+  <nav class="docs-nav">
+    <a class="brand" href="./">ai-server</a>
+    <div class="links">
+      <a href="./">聊天</a>
+      <a href="about.html">项目介绍</a>
+      <a class="active" href="ws-api.html">WebSocket 接口</a>
+    </div>
+  </nav>
+
+  <main class="docs-wrap">
+    <h1>WebSocket 接口文档</h1>
+    <p class="lead">本机路径 <code>/ws/chat</code>，经 Nginx 反代后为 <code>/ai/ws/chat</code>。文本与语音都走同一条连接，消息为 JSON 文本帧，用 <code>type</code> 区分。</p>
+
+    <p class="toc">
+      <a href="#connect">连接</a>
+      <a href="#format">约定</a>
+      <a href="#c2s">客户端 → 服务端</a>
+      <a href="#s2c">服务端 → 客户端</a>
+      <a href="#text-flow">文本聊天流程</a>
+      <a href="#voice-flow">语音聊天流程</a>
+      <a href="#errors">错误</a>
+      <a href="#example">示例代码</a>
+    </p>
+
+    <h2 id="connect">连接</h2>
+    <table>
+      <thead>
+        <tr><th>项</th><th>值</th></tr>
+      </thead>
+      <tbody>
+        <tr><td>本机 URL</td><td><code>ws://127.0.0.1:8080/ws/chat</code></td></tr>
+        <tr><td>外网 URL（Nginx /ai/）</td><td><code id="wsUrl">ws://host/ai/ws/chat</code></td></tr>
+        <tr><td>协议</td><td>WebSocket（非 Socket.IO）</td></tr>
+        <tr><td>子协议 / 鉴权</td><td>无。密钥在服务端，客户端不必带头</td></tr>
+        <tr><td>报文</td><td>UTF-8 JSON 文本</td></tr>
+      </tbody>
+    </table>
+    <p>HTTPS 站点请改用 <code>wss://</code>。本页当前地址为：</p>
+    <pre><code id="wsUrlBlock">ws://host:8080/ws/chat</code></pre>
+
+    <h2 id="format">约定</h2>
+    <ul>
+      <li>控制消息是 JSON 文本帧，必须有字符串字段 <code>type</code>。</li>
+      <li>语音数据是 <strong>二进制帧</strong>：16 kHz、16 bit、单声道 PCM（小端），边录边发，不要等整段文件。</li>
+      <li>一条连接对应一份对话历史，直到 <code>clear</code> 或断开。</li>
+      <li>当前供应商存在连接状态里，用 <code>set_vendor</code> 切换，后续 <code>chat</code> / <code>voice</code> 都用它。</li>
+      <li>连接成功后服务端先推 <code>hello</code>，默认供应商为第一个已配置密钥的厂商。</li>
+    </ul>
+
+    <h2 id="c2s">客户端 → 服务端</h2>
+    <table>
+      <thead>
+        <tr><th>type</th><th>说明</th><th>字段</th></tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td><code>chat</code></td>
+          <td>发一条文本，流式回复</td>
+          <td><code>content</code> 必填</td>
+        </tr>
+        <tr>
+          <td><code>voice_start</code></td>
+          <td>开始语音流</td>
+          <td><code>format</code>=pcm；<code>sampleRate</code>=16000；<code>tts</code> 默认 true；<code>language</code></td>
+        </tr>
+        <tr>
+          <td>二进制帧</td>
+          <td>PCM 音频流（16kHz/16bit/mono）</td>
+          <td>收到 <code>voice_ready</code> 后持续发送</td>
+        </tr>
+        <tr>
+          <td><code>voice_chunk</code></td>
+          <td>备用：JSON 传 PCM Base64</td>
+          <td><code>audio</code> Base64</td>
+        </tr>
+        <tr>
+          <td><code>voice_end</code></td>
+          <td>结束本轮语音流，开始回答</td>
+          <td>无</td>
+        </tr>
+        <tr>
+          <td><code>set_vendor</code></td>
+          <td>切换 LLM 供应商</td>
+          <td><code>vendor</code>：dashscope / gemini / deepseek / volcark / nvidia</td>
+        </tr>
+        <tr>
+          <td><code>clear</code></td>
+          <td>清空本连接历史</td>
+          <td>无</td>
+        </tr>
+        <tr>
+          <td><code>get_vendors</code></td>
+          <td>拉取可用供应商</td>
+          <td>无</td>
+        </tr>
+      </tbody>
+    </table>
+
+    <h3>chat</h3>
+    <pre><code>{
+  "type": "chat",
+  "content": "你好，介绍一下你自己"
+}</code></pre>
+
+    <h3>voice_start / 音频流 / voice_end</h3>
+    <pre><code>{ "type": "voice_start", "format": "pcm", "sampleRate": 16000, "tts": true, "language": "zh" }
+
+# 随后持续发送二进制 PCM 帧（每帧约 20–100ms）
+
+{ "type": "voice_end" }</code></pre>
+    <p>浏览器用 <code>AudioContext</code> 采集麦克风，重采样为 16 kHz PCM 后 <code>ws.send(arrayBuffer)</code>。不要先录成 webm/wav 再一次性上传。</p>
+
+    <h3>set_vendor</h3>
+    <pre><code>{
+  "type": "set_vendor",
+  "vendor": "dashscope"
+}</code></pre>
+
+    <h3>clear / get_vendors</h3>
+    <pre><code>{ "type": "clear" }
+
+{ "type": "get_vendors" }</code></pre>
+
+    <h2 id="s2c">服务端 → 客户端</h2>
+    <table>
+      <thead>
+        <tr><th>type</th><th>何时出现</th><th>字段</th></tr>
+      </thead>
+      <tbody>
+        <tr><td><code>hello</code></td><td>一连上</td><td><code>message</code>，<code>vendor</code></td></tr>
+        <tr><td><code>user_message</code></td><td>收到文本 <code>chat</code></td><td><code>content</code> 回显</td></tr>
+        <tr><td><code>voice_ready</code></td><td>语音流已就绪，可以发 PCM</td><td>可选 <code>fallback</code></td></tr>
+        <tr><td><code>transcript_partial</code></td><td>实时识别中间结果</td><td><code>content</code></td></tr>
+        <tr><td><code>transcript</code></td><td>本轮识别定稿</td><td><code>content</code></td></tr>
+        <tr><td><code>chunk</code></td><td>模型流式输出</td><td><code>content</code> 一小段字</td></tr>
+        <tr><td><code>audio</code></td><td>TTS 完成</td><td><code>audio</code> Base64，<code>mimeType</code> 一般为 audio/wav</td></tr>
+        <tr><td><code>done</code></td><td>本轮回复结束</td><td><code>content</code> 完整回复</td></tr>
+        <tr><td><code>vendor_changed</code></td><td>切换成功</td><td><code>vendor</code></td></tr>
+        <tr><td><code>vendors</code></td><td>响应 get_vendors</td><td><code>vendors</code> 数组</td></tr>
+        <tr><td><code>cleared</code></td><td>历史已清空</td><td>无</td></tr>
+        <tr><td><code>error</code></td><td>参数错误或上游失败</td><td><code>message</code></td></tr>
+      </tbody>
+    </table>
+
+    <h3>hello</h3>
+    <pre><code>{
+  "type": "hello",
+  "message": "AI Chat WebSocket 已连接",
+  "vendor": "dashscope"
+}</code></pre>
+
+    <h3>vendors</h3>
+    <pre><code>{
+  "type": "vendors",
+  "vendors": [
+    {
+      "id": "dashscope",
+      "name": "阿里通义 (DashScope)",
+      "model": "qwen-plus",
+      "asr": true,
+      "asrModel": "qwen3-asr-flash"
+    }
+  ]
+}</code></pre>
+
+    <h2 id="text-flow">文本聊天流程</h2>
+    <ol>
+      <li>客户端连接，收到 <code>hello</code>。</li>
+      <li>可选：<code>set_vendor</code> → <code>vendor_changed</code>。</li>
+      <li>发 <code>chat</code>。</li>
+      <li>收到 <code>user_message</code>（回显）。</li>
+      <li>连续收到若干 <code>chunk</code>。</li>
+      <li>收到 <code>done</code>，本轮结束。</li>
+    </ol>
+    <pre><code>客户端: { "type": "chat", "content": "1+1 等于几" }
+
+服务端: { "type": "user_message", "content": "1+1 等于几" }
+服务端: { "type": "chunk", "content": "1" }
+服务端: { "type": "chunk", "content": "+1" }
+服务端: { "type": "chunk", "content": "等于 2。" }
+服务端: { "type": "done", "content": "1+1 等于 2。" }</code></pre>
+
+    <h2 id="voice-flow">语音聊天流程（音频流）</h2>
+    <ol>
+      <li>发 <code>voice_start</code>，等 <code>voice_ready</code>。</li>
+      <li>持续发送二进制 PCM 帧；期间会收到 <code>transcript_partial</code>。</li>
+      <li>客户端在检测到约 1 秒静音后自动发 <code>voice_end</code>（也可手动结束）。</li>
+      <li>收到定稿 <code>transcript</code>，随后 <code>chunk</code>、可选 <code>audio</code>、<code>done</code>。</li>
+    </ol>
+    <pre><code>客户端: { "type": "voice_start", "format": "pcm", "sampleRate": 16000 }
+服务端: { "type": "voice_ready", "format": "pcm", "sampleRate": 16000 }
+
+客户端: &lt;binary PCM&gt; &lt;binary PCM&gt; ...
+服务端: { "type": "transcript_partial", "content": "今天天气" }
+
+客户端: { "type": "voice_end" }
+服务端: { "type": "transcript", "content": "今天天气怎么样" }
+服务端: { "type": "chunk", "content": "今天天气不错。" }
+服务端: { "type": "audio", "audio": "&lt;wav base64&gt;", "mimeType": "audio/wav" }
+服务端: { "type": "done", "content": "今天天气不错。" }</code></pre>
+    <p class="note">播放回复：<code>new Audio('data:' + mimeType + ';base64,' + audio).play()</code>。PCM 格式：16 kHz、16 bit、单声道、小端。识别失败会 <code>error</code>。</p>
+
+    <h2 id="errors">错误</h2>
+    <pre><code>{ "type": "error", "message": "缺少 content" }</code></pre>
+    <table>
+      <thead>
+        <tr><th>常见 message</th><th>原因</th></tr>
+      </thead>
+      <tbody>
+        <tr><td>缺少 content / 缺少 audio / 音频为空</td><td>报文不完整</td></tr>
+        <tr><td>未知消息类型: xxx</td><td><code>type</code> 不在上述列表</td></tr>
+        <tr><td>消息格式错误</td><td>不是合法 JSON</td></tr>
+        <tr><td>未知供应商 / 未配置 API Key</td><td><code>set_vendor</code> 无效</td></tr>
+        <tr><td>API 调用失败 / 语音聊天失败</td><td>上游模型或 ASR/TTS 出错</td></tr>
+      </tbody>
+    </table>
+    <p>出错后连接通常仍保持，可以继续发下一条。对话历史以服务端为准：文本 <code>chat</code> 在入队后即写入历史；语音在识别成功后才写入。</p>
+
+    <h2 id="example">浏览器示例</h2>
+    <pre><code>const base = location.pathname.replace(/\/[^/]*$/, ''); // 反代下为 /ai
+const url = (location.protocol === 'https:' ? 'wss:' : 'ws:')
+  + '//' + location.host + base + '/ws/chat';
+const ws = new WebSocket(url);
+
+ws.onmessage = (ev) =&gt; {
+  const msg = JSON.parse(ev.data);
+  if (msg.type === 'hello') console.log('已连接', msg.vendor);
+  if (msg.type === 'chunk') process.stdout?.write?.(msg.content);
+  if (msg.type === 'done') console.log('\n完成:', msg.content);
+  if (msg.type === 'error') console.error(msg.message);
+};
+
+ws.onopen = () =&gt; {
+  ws.send(JSON.stringify({ type: 'set_vendor', vendor: 'dashscope' }));
+  ws.send(JSON.stringify({ type: 'chat', content: '你好' }));
+};</code></pre>
+
+    <p>REST 文本聊天见 <code>POST /ai/api/llm/chat</code>，语音见 <code>POST /ai/api/llm/voice-chat</code>。项目总览：<a href="about.html">项目介绍</a>。</p>
+
+    <footer>接口与当前运行中的 <code>/ws/chat</code> 实现一致</footer>
+  </main>
+
+  <script>
+    const wsProto = location.protocol === 'https:' ? 'wss:' : 'ws:';
+    const path = location.pathname;
+    const base = path.endsWith('/') ? path.slice(0, -1) : path.replace(/\/[^/]*$/, '');
+    const url = wsProto + '//' + location.host + base + '/ws/chat';
+    document.getElementById('wsUrl').textContent = url;
+    document.getElementById('wsUrlBlock').textContent = url;
+  </script>
+</body>
+</html>

@@ -1,0 +1,24 @@
+{
+  "name": "ai-server",
+  "version": "1.0.0",
+  "description": "AI service middleware - proxy LLM/ASR/TTS calls to multiple vendors",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "dev": "node --watch server.js",
+    "pm2:start": "pm2 start server.js --name ai-server",
+    "pm2:stop": "pm2 stop ai-server",
+    "pm2:restart": "pm2 restart ai-server",
+    "pm2:status": "pm2 list",
+    "pm2:logs": "pm2 logs ai-server",
+    "pm2:monit": "pm2 monit",
+    "ikuuu:checkin": "node scripts/ikuuu-checkin.js",
+    "ikuuu:pm2": "pm2 start scripts/ikuuu-checkin.js --name ikuuu-checkin --cron \"0 8,20 * * *\" --no-autorestart"
+  },
+  "dependencies": {
+    "dotenv": "^16.4.1",
+    "express": "^4.18.2",
+    "uuid": "^9.0.0",
+    "ws": "^8.16.0"
+  }
+}
